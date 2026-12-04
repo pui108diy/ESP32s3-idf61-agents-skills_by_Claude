@@ -25,7 +25,7 @@ description: ใช้เมื่อเขียน/รีวิว/ดีบ�
 
 | ประเภทงาน                                 | Reference                        | Hot-List                   | สถานะ                                                                                  |
 | ----------------------------------------- | -------------------------------- | -------------------------- | -------------------------------------------------------------------------------------- |
-| ดิจิทัล IO, ปุ่ม, ISR, hold ขา, ปลุกจากขา | `references/peripherals/gpio.md` | `hotlist/GPIO.md` (33 ข้อ) | RC11 (รอ [HW]) · หลักฐาน: `evidence/gpio-evidence.md` · ตัวอย่าง: `labs/gpio_lab01.md` |
+| ดิจิทัล IO, ปุ่ม, ISR, hold ขา, ปลุกจากขา | `references/peripherals/gpio.md` | `hotlist/GPIO.md` (34 ข้อ) | RC12 (รอ [HW]) · หลักฐาน: `evidence/gpio-evidence.md` · ตัวอย่าง: `labs/gpio_lab01.md` |
 | sleep (timer, ext0/ext1, ULP)             | `sleep.md`                       | `hotlist/SLEEP.md`         | ยังไม่สร้าง (ตอนนี้ดู §7 ของ gpio.md เฉพาะส่วนปลุกด้วยขา)                              |
 | UART                                      | `uart.md`                        | `hotlist/UART.md`          | ยังไม่สร้าง                                                                            |
 | SPI / I2C / LEDC / I2S / ADC / อื่นๆ      | —                                | —                          | ยังไม่สร้าง                                                                            |

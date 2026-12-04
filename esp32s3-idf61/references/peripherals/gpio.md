@@ -1,9 +1,11 @@
 # gpio.md — GPIO · ESP32-S3 · ESP-IDF v6.1
 
-> เวอร์ชัน: v3.0-rc11 · สถานะ: RC (รอผล [HW] T1-T4 ก่อนเป็น v3.0 final)
+> เวอร์ชัน: v3.0-rc12 · สถานะ: RC (รอผล [HW] T1-T4 และผล verify_gpio_unv9.sh ก่อนเป็น v3.0 final)
 
 > เป้าหมาย: ESP32-S3 เท่านั้น · ESP-IDF v6.1 (จุดที่ต่างจาก v5.x ระบุ marker เวอร์ชันไว้)
-> คู่กับ: `hotlist/GPIO.md` (รหัสกับดัก GPIO-01..29) · `evidence/gpio-evidence.md` (ข้อความต้นฉบับ EV-xx) · `PROTOCOL.md`
+
+> คู่กับ: `hotlist/GPIO.md` v0.8 (รหัสกับดัก GPIO-01..34) · `evidence/gpio-evidence.md` v0.11 (ข้อความต้นฉบับ EV-01..41) · `labs/gpio_lab01.md` v1.2 · `PROTOCOL.md`
+
 > กฎ: ข้อที่เป็น [UNV] หรือ [GLM] ห้ามใช้เป็นข้อเท็จจริงในโค้ดที่ส่งมอบ
 
 ## ป้ายหลักฐาน (ท้ายทุกประโยคที่เป็นข้อเท็จจริง)
@@ -50,7 +52,7 @@
 21. ห้ามใช้ `gpio_pad_select_gpio` ชื่อเปล่านี้ไม่มีประกาศใน v6.1 (grep `-w` ทั้ง components และ docs พบเพียง regex ใน `esp_rom/hints.yml`) เรียกใช้จะได้ `implicit declaration` หรือ `undefined reference` IDF แจ้ง hint ว่า "The rom GPIO functions have been renamed. Please replace with the APIs in 'esp_rom_gpio.h'" ครอบคลุม `gpio_pad_set_drv`, `gpio_pad_pullup`, `gpio_pad_select_gpio`, `gpio_pad_unhold`, `gpio_matrix_in`, `gpio_matrix_out` การแทนที่ตรงตัวคือ `esp_rom_gpio_pad_select_gpio(uint32_t)` (ประกาศใน `esp_rom_gpio.h`) ส่วนโค้ดแอปใหม่ให้ใช้ `gpio_reset_pin()` หรือ `gpio_config()` เพราะปิด interrupt และจัด pull ให้ (พฤติกรรมของฟังก์ชัน ROM ในส่วนนี้ยังเป็น [INF]) [C61][VER] (EV-09, EV-32, EV-33, EV-34) ดู GPIO-02
 22. สัญญาณปลุกด้วยขา GPIO ทุกแบบ (level หรือ pulse) ต้องค้างอย่างน้อย 3 รอบ RTC slow clock มิฉะนั้นอาจไม่ถูกสุ่มตัวอย่าง ใช้กับทั้ง `esp_sleep_enable_gpio_wakeup()` และ `esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown()` ความยาวต่อรอบขึ้นกับ `CONFIG_RTC_CLK_SRC` (RC_SLOW ~136 kHz ≈ 7.4 µs, XTAL32K ≈ 30.5 µs) [VER docs] (EV-38) ดู GPIO-31
 23. เมื่อเปิด `gpio_deep_sleep_hold_en()` แล้วเรียก `esp_deep_sleep_start()` task ที่เรียกต้องมี stack อยู่ใน internal RAM มิฉะนั้น `assert` ล้ม [VER] (EV-38) ดู GPIO-32
-24. เมื่อเปิด `gpio_deep_sleep_hold_en()` ก่อนเข้า deep sleep ระบบ isolate ขา digital (GPIO26-48) ที่ **ไม่ได้ถูก hold** และ **`esp_gpio_is_reserved` เป็นเท็จ**: ปิด input, output, pull-up, pull-down และตั้ง function เป็น GPIO ดังนั้นห้ามเชื่อว่าขาที่ไม่ได้ `gpio_hold_en()` จะคงระดับ ให้ `gpio_hold_en()` ทุกขาที่ต้องคงระดับเสมอ ถ้าไม่เปิด `gpio_deep_sleep_hold_en()` ฟังก์ชัน isolate `return` ทันที ขาที่ `esp_gpio_is_reserved` เป็นจริงจะถูกข้าม ฟังก์ชันตรวจนี้ถูกใช้ใน gpio driver, I2S, Ethernet MAC, PHY แต่ยังไม่เห็นว่าใครเรียก `esp_gpio_reserve` และยังไม่ยืนยันว่าขาที่ตั้งเป็น output ผ่าน gpio driver ถูกจองด้วยหรือไม่ [UNV] [VER] (EV-38 Z1, EV-39 Z8, EV-40 Z15) ดู GPIO-33
+24. เมื่อเปิด `gpio_deep_sleep_hold_en()` ก่อนเข้า deep sleep ระบบ isolate ขา digital (GPIO26-48) ที่ **ไม่ได้ถูก hold** และ **`esp_gpio_is_reserved` เป็นเท็จ**: ปิด input, output, pull-up, pull-down และตั้ง function เป็น GPIO ดังนั้นห้ามเชื่อว่าขาที่ไม่ได้ `gpio_hold_en()` จะคงระดับ ให้ `gpio_hold_en()` ทุกขาที่ต้องคงระดับเสมอ ถ้าไม่เปิด `gpio_deep_sleep_hold_en()` ฟังก์ชัน isolate `return` ทันที ขาที่ `esp_gpio_is_reserved` เป็นจริงจะถูกข้าม [VER] (EV-40 Z15) และ `gpio_config()` จองขาเมื่อ mode มี output ที่ `gpio.c:390` [VER] (EV-41 Z18, Z21) จึงคาดว่าขาที่ตั้ง output ด้วย `gpio_config()` ถูกข้ามการ isolate ส่วนขาที่ตั้งด้วย `gpio_set_direction()` ไม่เห็นว่ามีการจอง [INF] ระดับจริงของขาที่ถูกข้าม (และไม่ได้ hold) ตอน digital domain ดับ ไม่มีหลักฐานทั้งสองทาง [UNV] [VER] (EV-38 Z1, EV-39 Z8, EV-40 Z15, EV-41 Z18) ดู GPIO-33, GPIO-34
 
 
 ## 1. Include และ CMake
@@ -356,10 +358,13 @@ bool by_gpio = (causes & BIT(ESP_SLEEP_WAKEUP_GPIO)) != 0;     // ต้อง�
 
 - ขา RTC (0-21): `gpio_hold_en` ส่งต่อไป `rtc_gpio_hold_en` [C61] ซึ่งเรียก `rtcio_hal_hold_enable` = macro ของ `rtcio_ll_force_hold_enable(rtcio_num)` ตั้งบิต `rtc_io_desc[rtcio_num].hold_force` ใน `RTC_CNTL_PAD_HOLD_REG` [VER] (EV-37, EV-39 Z9) ส่วน `gpio_deep_sleep_hold_en()` ตั้ง `RTC_CNTL_DG_PAD_AUTOHOLD_EN_M` ใน `RTC_CNTL_DIG_ISO_REG` [VER] (EV-38 Z4) เป็นคนละรีจิสเตอร์ และลูป isolate เริ่มจาก `SOC_GPIO_VALID_DIGITAL_IO_PAD_MASK` = GPIO26-48 ไม่รวม 0-21 [VER][SOC] (EV-01, EV-38 Z1) จึงสรุปในเชิงกลไกโค้ดได้ว่าขา RTC **ไม่ต้อง** คู่กับ `gpio_deep_sleep_hold_en()` พฤติกรรมบนบอร์ดยังไม่ทดสอบ [HW] T5
 
-- ถ้าเรียก `gpio_deep_sleep_hold_en()` ไว้ `esp_sleep_isolate_digital_gpio` จะทำงานก่อนเข้า deep sleep ถ้าไม่เรียก ฟังก์ชันนั้น `return` ทันที (บรรทัด 286) [VER] (EV-38 Z1) ฟังก์ชันถูกเรียกจาก `esp_sleep_start_safe` ที่ `sleep_modes.c:862` ในสาขา `if (deep_sleep)` [VER] (EV-40 Z13) บน S3 `SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD` ไม่พบใน `soc/esp32s3` และ `esp_hal_gpio/esp32s3` จึงใช้สาขา `#else` [VER] (EV-39 Z7) ทุกขาใน `pad_mask` ที่ไม่ได้ถูก `gpio_hold_en` และ `esp_gpio_is_reserved` เป็นเท็จ จะถูก `sleep_gpio_isolate_one_pin` สั่ง input disable, output disable, pullup dis, pulldown dis, function = GPIO [VER] (EV-39 Z8) ส่วนขาที่ `esp_gpio_is_reserved` เป็นจริงจะถูกข้าม [VER] (EV-40 Z15) ยังไม่ทราบว่าขาที่ตั้งเป็น output ผ่าน gpio driver ถูกจองหรือไม่ (คอมเมนต์ `gpio.c:381` บอกว่า "output needs reserve IO") ถ้าถูกจอง ขานั้นจะไม่ถูก isolate [UNV] ดู GPIO-33
-- ตอนตื่นจาก deep sleep ระบบ (`esp_sleep_startup_init`) เรียก `esp_deep_sleep_wakeup_io_reset()` เมื่อ reset reason = DEEPSLEEP และ `io_wakeup_enabled` ไม่เป็นศูนย์ โดย `IO_WAKEUP_ENABLED = (RTC_GPIO_TRIG_EN | _IO_WAKEUP_EXT0 | _IO_WAKEUP_EXT1)` [VER] (EV-39 Z8, EV-40 Z14) ฟังก์ชันนี้ปลด hold ให้ **เฉพาะขาที่เป็นแหล่งปลุก**: ขา EXT1 ผ่าน `rtcio_hal_hold_disable` และขา HP periph PD (GPIO0-21) ผ่าน `gpio_hal_hold_dis` [VER] (EV-39 Z8) ขาอื่นที่ hold ไว้ (เช่น GPIO38 ใน T4 ที่ปลุกด้วย timer) แอปต้อง `gpio_hold_dis` เอง [INF] เพราะ timer ไม่อยู่ในนิยามที่เห็นของ `IO_WAKEUP_ENABLED` (ยังไม่เห็นนิยาม `_IO_WAKEUP_EXT0/1` รอ Z20) ข้อสังเกต: บน S3 `GPIO_HOLD_MASK[0..21] = 0` (EV-35) และ `gpio_ll_hold_dis` ล้างบิตตาม mask นั้น ดังนั้น `gpio_hal_hold_dis` กับขา 0-21 ไม่แตะ `RTC_CNTL_DIG_PAD_HOLD_REG` [VER] (EV-40 Z17) ว่า hold ของ RTC pad ในเส้นทาง HP periph PD wake ถูกปลดที่อื่นหรือไม่ ยังไม่ทราบ [UNV] หลังตื่นจาก **light sleep** ด้วย EXT1 ให้เรียก `rtc_gpio_hold_dis` ก่อนตั้งค่าขาใหม่ เพราะถ้า RTC peripherals ถูกปิด (ค่าเริ่มต้น) ขาปลุกถูก hold ก่อนเข้า sleep ส่วน deep sleep ระบบจัดการตอน startup [VER docs: `sleep_modes.rst:272`] (EV-40 Z16)
+- ถ้าเรียก `gpio_deep_sleep_hold_en()` ไว้ `esp_sleep_isolate_digital_gpio` จะทำงานก่อนเข้า deep sleep ถ้าไม่เรียก ฟังก์ชันนั้น `return` ทันที (บรรทัด 286) [VER] (EV-38 Z1) ฟังก์ชันถูกเรียกจาก `esp_sleep_start_safe` ที่ `sleep_modes.c:862` ในสาขา `if (deep_sleep)` [VER] (EV-40 Z13) บน S3 `SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD` ไม่พบใน `soc/esp32s3` และ `esp_hal_gpio/esp32s3` จึงใช้สาขา `#else` [VER] (EV-39 Z7) ทุกขาใน `pad_mask` ที่ไม่ได้ถูก `gpio_hold_en` และ `esp_gpio_is_reserved` เป็นเท็จ จะถูก `sleep_gpio_isolate_one_pin` สั่ง input disable, output disable, pullup dis, pulldown dis, function = GPIO [VER] (EV-39 Z8) ส่วนขาที่ `esp_gpio_is_reserved` เป็นจริงจะถูกข้าม [VER] (EV-40 Z15)   `gpio_config()` จองขาเมื่อ mode มี output (`gpio.c:390` เรียก `esp_gpio_reserve`) [VER] (EV-41 Z18, Z21) จึงคาดว่าขาที่ตั้ง output ด้วย `gpio_config()` ไม่ถูก isolate [INF] ส่วน `gpio_set_direction()` และ `gpio_output_enable()` ไม่เห็นว่ามีการจอง เพราะใน `gpio.c` มีเรียก reserve เพียง :390 กับ revoke :513 [INF] (รอ Z23) ดู GPIO-33, GPIO-34
+
+- ตอนตื่นจาก deep sleep ระบบ (`esp_sleep_startup_init`) เรียก `esp_deep_sleep_wakeup_io_reset()` เมื่อ reset reason = DEEPSLEEP และ `io_wakeup_enabled` ไม่เป็นศูนย์ โดย `IO_WAKEUP_ENABLED = (RTC_GPIO_TRIG_EN | _IO_WAKEUP_EXT0 | _IO_WAKEUP_EXT1)` [VER] (EV-39 Z8, EV-40 Z14) ฟังก์ชันนี้ปลด hold ให้ **เฉพาะขาที่เป็นแหล่งปลุก**: ขา EXT1 ผ่าน `rtcio_hal_hold_disable` และขา HP periph PD (GPIO0-21) ผ่าน `gpio_hal_hold_dis` [VER] (EV-39 Z8) ขาอื่นที่ hold ไว้ (เช่น GPIO38 ใน T4 ที่ปลุกด้วย timer)         แอปต้อง `gpio_hold_dis` เอง [INF] เพราะ `io_wakeup_enabled` คือค่า wakeup-enable AND กับ `IO_WAKEUP_ENABLED` [VER] (EV-40 Z14) และ `IO_WAKEUP_ENABLED` = `RTC_GPIO_TRIG_EN | _IO_WAKEUP_EXT0 | _IO_WAKEUP_EXT1` โดย `_IO_WAKEUP_EXT0/1` คือ `RTC_EXT0_TRIG_EN`/`RTC_EXT1_TRIG_EN` เมื่อ `SOC_PM_SUPPORT_EXT0/EXT1_WAKEUP` นิยาม ไม่งั้นเป็น 0 ไม่มี timer ในนิยามนี้ [VER] (EV-41 Z20) ส่วนขา EXT0 ยังไม่เห็นว่าถูกปลด hold ที่ใดตอนตื่นจาก deep sleep [UNV] (รอ Z24)         ข้อสังเกต: บน S3 `GPIO_HOLD_MASK[0..21] = 0` (EV-35) และ `gpio_ll_hold_dis` ล้างบิตตาม mask นั้น ดังนั้น `gpio_hal_hold_dis` กับขา 0-21 ไม่แตะ `RTC_CNTL_DIG_PAD_HOLD_REG` [VER] (EV-40 Z17) ว่า hold ของ RTC pad ในเส้นทาง HP periph PD wake ถูกปลดที่อื่นหรือไม่ ยังไม่ทราบ [UNV] หลังตื่นจาก **light sleep** ด้วย EXT1 ให้เรียก `rtc_gpio_hold_dis` ก่อนตั้งค่าขาใหม่ เพราะถ้า RTC peripherals ถูกปิด (ค่าเริ่มต้น) ขาปลุกถูก hold ก่อนเข้า sleep ส่วน deep sleep ระบบจัดการตอน startup [VER docs: `sleep_modes.rst:272`] (EV-40 Z16)
+
 - `gpio_ll_is_digital_io_hold` ของ S3 เรียก `abort()` ถ้าขาไม่อยู่ใน `SOC_GPIO_VALID_DIGITAL_IO_PAD_MASK` (คือขา 0-25) จึงห้ามส่งขา RTC หรือขาที่ไม่มีจริงเข้า `gpio_hal_is_digital_io_hold` ในโค้ดระดับต่ำ [VER] (EV-40 Z17) ฟังก์ชัน driver ระดับบนอย่าง `gpio_hold_en` ตรวจชนิดขาก่อน (ขา RTC ไปที่ `rtc_gpio_hold_en`) [C61]
-- ข้อกำหนด stack: เมื่อ deep-sleep hold เปิดอยู่ ฟังก์ชัน isolate ตรวจ `esp_ptr_internal(esp_cpu_get_sp())` ด้วย `assert("If hold digital IO, the stack of the task calling esp_deep_sleep_start must be in internal ram!")` [VER] (EV-38 Z1) บน S3 ฟังก์ชันนี้ถูกเรียกเฉพาะในเส้นทาง deep sleep (`sleep_modes.c:862`) ส่วนจุดเรียกใน light sleep (`:904`) อยู่ใต้ `SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD` ซึ่ง S3 ไม่นิยาม [VER] (EV-39 Z7, EV-40 Z13) ยังไม่ทราบว่าตอนเรียก isolate stack ยังเป็นของ task ที่เรียก `esp_deep_sleep_start` (รอ Z22) ดู GPIO-32
+
+- ข้อกำหนด stack: เมื่อ deep-sleep hold เปิดอยู่ ฟังก์ชัน isolate ตรวจ `esp_ptr_internal(esp_cpu_get_sp())` ด้วย `assert("If hold digital IO, the stack of the task calling esp_deep_sleep_start must be in internal ram!")` [VER] (EV-38 Z1) บน S3 ฟังก์ชันนี้ถูกเรียกเฉพาะในเส้นทาง deep sleep (`sleep_modes.c:862`) ส่วนจุดเรียกใน light sleep (`:904`) อยู่ใต้ `SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD` ซึ่ง S3 ไม่นิยาม [VER] (EV-39 Z7, EV-40 Z13)       ทั้ง `components/` นิยาม macro นี้เฉพาะ `soc/esp32s31` ไม่ใช่ S3 [VER] (EV-41 Z19) ส่วน stack: `esp_sleep_start_safe` ถูกเรียกที่ `sleep_modes.c:1186` แต่ผลที่เห็นมีเฉพาะบรรทัดเรียก ไม่ได้ดึงโค้ดรอบข้าง จึงยังไม่ทราบว่า stack ตอนเรียก isolate ยังเป็นของ task ที่เรียก `esp_deep_sleep_start` หรือไม่ และยังไม่เห็นเงื่อนไขของสาขา `if` ก่อน `else` [UNV] (รอ Z25) ดู GPIO-32
 
 - ขา digital: `GPIO_HOLD_MASK[]` ของ S3 (`components/soc/esp32s3/gpio_periph.c`) มี 49 รายการ (ขนาดตรวจด้วย `_Static_assert` = `SOC_GPIO_PIN_COUNT`) ดัชนี 0-21 เป็น `0` (ขา RTC ใช้เส้นทาง `rtc_gpio_hold_en` ไม่ผ่านอาร์เรย์นี้) ดัชนี 22 = `BIT(1)` ไล่ต่อเนื่องถึงดัชนี 48 = `BIT(27)` คือดัชนี i ≥ 22 ได้ `BIT(i-21)` ตัวอย่าง GPIO26 = `BIT(5)`, GPIO38 = `BIT(17)`, GPIO48 = `BIT(27)` [VER] ตรงกับ TRM ที่ว่า GPIO26-48 ใช้บิต 5-27 ของ `RTC_CNTL_DIG_PAD_HOLD_REG` [TRM] (EV-30, EV-35) ดัชนี 22-25 มีค่าในอาร์เรย์แม้ไม่มีขาจริง แต่ `gpio_hold_en` ตรวจ valid output ต่อ จะได้ `ESP_ERR_NOT_SUPPORTED` [C61]
 ```c
@@ -454,7 +459,6 @@ typedef struct {
 - ETM ของ GPIO (`gpio_etm.h`): บน S3 `SOC_GPIO_SUPPORT_ETM` ไม่นิยามใน `soc_caps.h` จึงอย่าใช้ [VER] (EV-32)
 
 ## 10. ดัชนี Hot-List ของกลุ่ม GPIO
-
 ตัวรายการเต็ม (ผิด/ถูก/หลักฐาน) อยู่ใน `hotlist/GPIO.md` ตารางนี้ใช้ตรวจสองทาง (ทุกรหัสในไฟล์นี้ต้องมีใน hotlist และกลับกัน)
 
 | รหัส    | tag     | หัวข้อ                                                                    | หัวข้อในไฟล์นี้      |
@@ -491,7 +495,8 @@ typedef struct {
 | GPIO-30 | COMPILE | ชื่อ ROM GPIO เก่า (gpio_pad_pullup, gpio_matrix_in ฯลฯ)                  | §0 ข้อ 21, §13 ข้อ 4 |
 | GPIO-31 | SILENT  | สัญญาณปลุกด้วยขาสั้นกว่า 3 รอบ RTC slow clock                             | §0 ข้อ 22, §7.1      |
 | GPIO-32 | RUNTIME | deep sleep พร้อม digital hold แต่ stack อยู่ใน PSRAM (assert)             | §0 ข้อ 23, §7.4      |
-| GPIO-33 | SILENT  | เปิด deep-sleep hold แต่ไม่ gpio_hold_en ขาที่ต้องคงระดับ (ขาถูก isolate) | §0 ข้อ 24, §7.4      |
+| GPIO-33 | SILENT  | เปิด deep-sleep hold แต่ไม่ gpio_hold_en ขาที่ต้องคงระดับ (ขาที่ไม่ถูกจอง/ไม่ถูก hold ถูก isolate) | §0 ข้อ 24, §7.4      |
+| GPIO-34 | RUNTIME | gpio_config() ที่มี output ซ้ำกับขาเดิมหรือขาที่ driver อื่นจอง (log conflict) | §0 ข้อ 24, §7.4       |
 
 ## 11. ตัวอย่างและสถานะทดสอบ
 
@@ -503,18 +508,20 @@ typedef struct {
 | T2 | ISR ปุ่ม (LAB_BTN_GPIO) | [BUILD] | PENDING-HW |
 | T3 | light-sleep wake (LAB_BTN_GPIO) | [BUILD] | PENDING-HW |
 | T4 | deep-sleep hold (LAB_HOLD_GPIO) | [BUILD] | PENDING-HW |
-
+| T5 | ขา RTC (GPIO0-21) hold ใน deep sleep โดยไม่เรียก `gpio_deep_sleep_hold_en()` (ยังไม่เขียนในแล็บ) | - | PROPOSED |
+| T6 | `gpio_config()` mode OUTPUT กับขาเดิมสองครั้ง ดู log `conflict found` (ไม่ต้องต่อวงจร ยังไม่เขียนในแล็บ) | - | PROPOSED |
+| T7 | ขา output ที่ตั้งด้วย `gpio_config()` ไม่ `gpio_hold_en` ตอนเปิด deep-sleep hold: วัดระดับขาใน deep sleep (ยังไม่เขียนในแล็บ) | - | PROPOSED |
 ## 12. เช็คลิสต์เลือกขาให้บอร์ดของคุณ
 
-| ขา | ปัญหา | ทำอย่างไร |
-|---|---|---|
-| 0, 3, 45, 46 | strapping | อย่าให้วงจรภายนอกดึงระดับผิดตอน reset; GPIO3 ห้ามลอย [TRM][DS] |
-| 19, 20 | USB (D-/D+) | ห้ามใช้ถ้าใช้ USB-Serial-JTAG ตัวบอร์ดเป็นช่องบันทึก/แฟลช [DS][GLM] |
-| 26-32 | flash/PSRAM ในแพ็กเกจ | ห้ามใช้ [DS] |
-| 33-37 | Octal flash/PSRAM | ห้ามใช้ถ้าโมดูลเป็น Octal; ตรวจรุ่นโมดูลของคุณ [DS] |
-| 39-42 | JTAG | หลีกเลี่ยงถ้าจะดีบัก JTAG [DS][GLM] |
-| 43, 44 | UART0 (log) | หลีกเลี่ยง [DS][GLM] |
-| ขาของจอ/ปุ่ม/LED บนบอร์ด | ขึ้นกับรุ่นบอร์ด | ดู schematic ของบอร์ดคุณ ห้ามเดา [GEN] |
+| ขา                       | ปัญหา                 | ทำอย่างไร                                                           |
+| ------------------------ | --------------------- | ------------------------------------------------------------------- |
+| 0, 3, 45, 46             | strapping             | อย่าให้วงจรภายนอกดึงระดับผิดตอน reset; GPIO3 ห้ามลอย [TRM][DS]      |
+| 19, 20                   | USB (D-/D+)           | ห้ามใช้ถ้าใช้ USB-Serial-JTAG ตัวบอร์ดเป็นช่องบันทึก/แฟลช [DS][GLM] |
+| 26-32                    | flash/PSRAM ในแพ็กเกจ | ห้ามใช้ [DS]                                                        |
+| 33-37                    | Octal flash/PSRAM     | ห้ามใช้ถ้าโมดูลเป็น Octal; ตรวจรุ่นโมดูลของคุณ [DS]                 |
+| 39-42                    | JTAG                  | หลีกเลี่ยงถ้าจะดีบัก JTAG [DS][GLM]                                 |
+| 43, 44                   | UART0 (log)           | หลีกเลี่ยง [DS][GLM]                                                |
+| ขาของจอ/ปุ่ม/LED บนบอร์ด | ขึ้นกับรุ่นบอร์ด      | ดู schematic ของบอร์ดคุณ ห้ามเดา [GEN]                              |
 
 - สำหรับ T3 (light-sleep wake) ขาปุ่มใดก็ได้ที่ valid; สำหรับปลุก deep sleep ต้องเป็น RTC GPIO 0-21
 - สำหรับ T4 ใช้ขา digital 26-48 ที่ไม่ชนข้อห้ามข้างบน ตัวอย่างคือ GPIO38 ตรวจกับ schematic ว่าไม่ต่ออุปกรณ์ในบอร์ด
@@ -528,8 +535,8 @@ typedef struct {
 3. ข้อความ "deprecated v5.0" ของ `gpio_pad_select_gpio` ยังเป็น [GLM] (ไม่กระทบโค้ด เพราะชื่อเปล่าใช้ไม่ได้อยู่แล้ว)
 4. พฤติกรรมของ `esp_rom_gpio_pad_select_gpio` เทียบกับ `gpio_reset_pin`: header บอกเพียง "Configure IO Pad as General Purpose IO, so that it can be connected to internal Matrix" [VER] (EV-37) ไม่บอกว่าปิด interrupt หรือจัด pull ตัวฟังก์ชันอยู่ใน ROM ตรวจซอร์สไม่ได้ จึงยังเป็น [INF] ว่าไม่ทำสองอย่างนั้น ในโค้ดแอปใช้ `gpio_reset_pin()` หรือ `gpio_config()`
 
-5. ผู้จองจริงของ `esp_gpio_reserve` และขาที่ตั้งเป็น output ผ่าน gpio driver ถูกจองหรือไม่ (กระทบกลไกของ GPIO-33 และว่าขานั้นถูกข้ามการ isolate) รัน `verify_gpio_unv8.sh` Z18, Z21
-6. `SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD` ทั้ง `components/` (Z19), นิยาม `_IO_WAKEUP_EXT0/_EXT1` และ `RTC_GPIO_TRIG_EN` (Z20), stack ตอนเรียก isolate (Z22), และ `gpio_hal_hold_dis` กับขา 0-21 บน S3 (mask = 0 ไม่แตะ `RTC_CNTL_DIG_PAD_HOLD_REG`) ว่า hold ของ RTC pad ในเส้นทาง HP periph PD wake ถูกปลดที่ใด [INF]
+5.  `gpio_set_direction()` / `gpio_output_enable()` จองขาหรือไม่ และ revoke ที่ `gpio.c:513` อยู่ในฟังก์ชันใด (`gpio_reset_pin()` ล้างการจองหรือไม่) กระทบ GPIO-33 และ GPIO-34 [UNV] รัน `verify_gpio_unv9.sh` Z23 (ปิดแล้วใน EV-41: `gpio_config()` จองขาที่ `gpio.c:390` [VER])
+6. ปิดแล้วใน EV-41: `SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD` ไม่นิยามบน S3 (Z19) และนิยามของ `IO_WAKEUP_ENABLED` (Z20) เหลือ: (ก) เงื่อนไขสาขา `if` ก่อน `else` ที่ `sleep_modes.c:1186` และ stack ตอนเรียก isolate (Z25) (ข) hold ของ RTC pad ในเส้นทาง HP periph PD wake และ hold ของขา EXT0 ถูกปลดที่ใดตอนตื่น เพราะ `gpio_hal_hold_dis` กับขา 0-21 บน S3 ไม่แตะ `RTC_CNTL_DIG_PAD_HOLD_REG` (mask = 0) (Z24) [UNV] (ค) ความหมายของ `RTC_GPIO_TRIG_EN` ว่า light sleep เท่านั้น (Z26) [UNV]
 
 
 7.  เดิม 8 . หัวข้อ TRM `RTC_CNTL_EXT_WAKEUP1_SEL[17:0]` (18 บิต) ขัดกับ RTC IO 22 ขา ให้ยึด `esp_sleep.h` (0-21) [UNV]
@@ -537,9 +544,18 @@ typedef struct {
 9.  เดิม 10. gpio.rst ใน RAG ตรงกับแท็ก v6.1 หรือไม่ (ใช้เป็นหลักฐานรอง)
 10.  เดิม 11. ผล [HW] ของ T1-T4
 
-## 14. บันทึกการตรวจ (สรุป)
+## 14. สถานะการตรวจ ณ เวอร์ชันนี้
 
-- รอบ 2: ตรวจ gpio.md ของ GLM (v2.3) กับ header v6.1 พบข้อผิด 11 จุด (ดู CHANGELOG)
-- รอบ 3: ปิด [UNV] ด้านความสามารถของ S3; build ผ่านบน v6.1 [BUILD]
-- รอบ 4: ปิด [UNV] เพิ่ม (ETM, dedicated GPIO, EXT1 per-pin, enum cause, glitch filter, rtc_gpio_isolate, ISR API, gpio_wakeup_enable); เพิ่ม Hot-List เป็น 29 ข้อ; เก็บข้อความต้นฉบับใน `evidence/gpio-evidence.md` เพื่อให้ถอดไฟล์ต้นทางออกจาก RAG ได้
-- ยังไม่ได้ค้นเว็บใน gpio.md นี้ (ทุกข้อมาจาก RAG)
+> ส่วนนี้เก็บเฉพาะ "สถานะปัจจุบัน" เขียนทับทุกครั้งที่ออกเวอร์ชัน ไม่เก็บประวัติรายรอบ
+> เวอร์ชันของไฟล์ที่เกี่ยวข้องดูที่หัวไฟล์นี้ · ประวัติดู `changelog/gpio.md` · สถานะรวมทุก API ดู `CHANGELOG.md`
+
+| หัวข้อ                | สถานะ                                              |
+| --------------------- | -------------------------------------------------- |
+| หลักฐานต้นฉบับ        | `evidence/gpio-evidence.md`                        |
+| กับดัก (Hot-List)     | `hotlist/GPIO.md`                                  |
+| แล็บทดสอบ             | `labs/gpio_lab01.md`                               |
+| ผลรันสคริปต์ตรวจ      | `tools/verify_gpio_unv*.sh_verify*.log_.md`        |
+| ผลบนบอร์ด [HW]        | ยังไม่มี (T1-T7 รอทดสอบ)                           |
+| ข้อที่ยัง [UNV]       | ดู §13                                             |
+| การค้นเว็บ            | ยังไม่ได้ค้นเว็บ (ทุกข้อมาจาก RAG และผลรันสคริปต์) |
+| ประวัติการเปลี่ยนแปลง | `changelog/gpio.md`                                |

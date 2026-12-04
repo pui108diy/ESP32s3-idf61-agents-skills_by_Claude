@@ -1,13 +1,13 @@
 # HOT-LIST: กลุ่ม GPIO (ESP32-S3 · ESP-IDF v6.1)
 
-> เวอร์ชันไฟล์: v0.7 · คู่กับ `references/peripherals/gpio.md` v3.0-rc11 · หลักฐานต้นฉบับใน `evidence/gpio-evidence.md`
+> เวอร์ชันไฟล์: v0.8 · คู่กับ `references/peripherals/gpio.md` · หลักฐานต้นฉบับใน `evidence/gpio-evidence.md`
 
 > รูปแบบ entry และความหมาย tag อยู่ใน PROTOCOL.md A.5 และ B.4
 > รหัส GPIO-01..08 มาจากเอกสาร GLM (ค่า `legacy` คือเลขรวมเดิมใน HALLUCINATION-HOT-LIST.md)
-> รหัส GPIO-09..23 คือรหัสชั่วคราว `GPIO-P01..P15` ของรอบ 3 ที่จัดเลขจริงแล้ว (ตาราง map อยู่ใน CHANGELOG) และห้ามเปลี่ยนอีก
+> รหัส GPIO-09..23 คือรหัสชั่วคราว `GPIO-P01..P15` ของรอบ 3 ที่จัดเลขจริงแล้ว (ตาราง map อยู่ใน `changelog/gpio.md`) และห้ามเปลี่ยนอีก
 
-> รหัส GPIO-24..29 เพิ่มในรอบ 4 · รหัส GPIO-30..34 เพิ่มในรอบ 5
-> จำนวน entry ทั้งหมด: 33 (นับจาก heading `### GPIO-` ในไฟล์นี้)
+> รหัส GPIO-24..29 เพิ่มในรอบ 4 · รหัส GPIO-30..33 เพิ่มในรอบ 5 · รหัส GPIO-34 เพิ่มในรอบ 5j
+> จำนวน entry ทั้งหมด: 34 (นับจาก heading `### GPIO-` ในไฟล์นี้)
 ## ส่วนที่ 1: รหัสเดิมจากเอกสาร GLM
 
 ### GPIO-01 [COMPILE]
@@ -221,13 +221,21 @@
 - **ผิด:** เรียก `gpio_deep_sleep_hold_en()` แล้วเรียก `esp_deep_sleep_start()` จาก task ที่ stack อยู่ใน external RAM (PSRAM)
 - **ถูก:** ต้องให้ task ที่เรียก `esp_deep_sleep_start()` มี stack ใน internal RAM เมื่อ deep-sleep hold เปิดอยู่ มิฉะนั้น `assert(esp_ptr_internal(esp_cpu_get_sp()) && "If hold digital IO, the stack of the task calling esp_deep_sleep_start must be in internal ram!")` ล้ม (ฟังก์ชันตรวจนี้ `return` ก่อนถึง assert ถ้า deep-sleep hold ไม่ได้เปิด) ผลของ assert ขึ้นกับระดับ assertion ที่ตั้งใน menuconfig [INF]
 
-- **หลักฐาน:** [VER] `components/esp_hw_support/sleep_gpio.c` บรรทัด 284-299 (EV-38 Z1) · [VER] ผู้เรียก `esp_sleep_isolate_digital_gpio` คือ `sleep_modes.c:862` (ด้วย `false` ในสาขา `if (deep_sleep)` ของ `esp_sleep_start_safe`) และ `:904` (ด้วย `true` ในสาขา light sleep ใต้ `#if SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD`) (EV-39 Z10, EV-40 Z13) บน S3 macro นั้นไม่นิยามตามที่ค้นใน `soc/esp32s3` และ `esp_hal_gpio/esp32s3` (EV-39 Z7) จึงเกิดเฉพาะเส้นทาง deep sleep ยังไม่ได้ค้นทั้ง `components/` (รอ Z19) และยังไม่ทราบว่าตอนเรียก isolate stack ถูกสลับหรือไม่ (รอ Z22) [UNV]
+- **หลักฐาน:** [VER] `components/esp_hw_support/sleep_gpio.c` บรรทัด 284-299 (EV-38 Z1) · [VER] ผู้เรียก `esp_sleep_isolate_digital_gpio` คือ `sleep_modes.c:862` (ด้วย `false` ในสาขา `if (deep_sleep)` ของ `esp_sleep_start_safe`) และ `:904` (ด้วย `true` ในสาขา light sleep ใต้ `#if SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD`) (EV-39 Z10, EV-40 Z13) บน S3 macro นั้นไม่นิยามตามที่ค้นใน `soc/esp32s3` และ `esp_hal_gpio/esp32s3` (EV-39 Z7) จึงเกิดเฉพาะเส้นทาง deep sleep: ทั้ง `components/` นิยาม macro นี้เฉพาะ `soc/esp32s31` ซึ่งไม่ใช่ S3 [VER] (EV-41 Z19) ส่วน stack: `esp_sleep_start_safe` ถูกเรียกที่ `sleep_modes.c:1186` แต่ผลที่เห็นมีเฉพาะบรรทัดที่เรียก ไม่ได้ดึงโค้ดรอบข้าง จึงยังไม่ทราบว่า stack ถูกสลับหรือไม่ และยังไม่เห็นเงื่อนไขของสาขา `if` ที่อยู่ก่อน `else` [UNV] (รอ Z25)
 
 - **ref:** gpio.md §0 ข้อ 23, §7.4 · **verified-in:** v6.1 (ตัวโค้ด) · **[HW]:** ยังไม่ทดสอบ
 
 ### GPIO-33 [SILENT]
 - **ผิด:** เรียก `gpio_deep_sleep_hold_en()` แล้วคาดว่าขา digital ที่ขับอยู่ (เช่น LED, รีเลย์) จะคงระดับใน deep sleep โดยไม่ได้เรียก `gpio_hold_en(pin)` ให้ขานั้น
 
-- **ถูก:** ต้อง `gpio_hold_en(pin)` กับทุกขา digital ที่ต้องคงระดับเสมอ (คำแนะนำนี้ถูกในทุกกรณี) กลไกที่เห็นจากโค้ด: เมื่อเปิด `gpio_deep_sleep_hold_en()` ขา digital (GPIO26-48) ที่ไม่ได้ถูก hold และ `esp_gpio_is_reserved` เป็นเท็จ จะถูกสั่ง input disable, output disable, pull-up disable, pull-down disable และ function = GPIO ก่อนเข้า deep sleep [VER] ผลคือขาไม่ขับและไม่มี pull ซึ่งน่าจะลอย (high-Z) [INF] ขาที่ `esp_gpio_is_reserved` เป็นจริงจะถูกข้าม ยังไม่ทราบว่าขาที่ตั้งเป็น output ผ่าน gpio driver ถูกจองหรือไม่ ถ้าถูกจอง ข้อความเรื่อง "ขาถูก isolate" ใช้ไม่ได้กับขาเหล่านั้น [UNV] ถ้าไม่เปิด `gpio_deep_sleep_hold_en()` ฟังก์ชัน isolate `return` ทันทีและไม่แตะขา
-- **หลักฐาน:** [VER] `sleep_gpio.c` ฟังก์ชัน `sleep_gpio_isolate_one_pin` สาขา `#else` และลูป `pad_mask` (EV-39 Z8) · `SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD` ไม่พบใน soc_caps.h ของ S3 (EV-39 Z7) · [VER] `esp_gpio_is_reserved` ถูกใช้เป็นเงื่อนไขข้ามขาในลูป isolate (`sleep_gpio.c:318`) และนิยามที่ `esp_hw_support/esp_gpio_reserve.c:25` · คอมเมนต์ `gpio.c:381` "output needs reserve IO which will make esp_gpio_is_reserved return true" (EV-40 Z15) ยังไม่เห็นผู้เรียก `esp_gpio_reserve` (รอ Z18, Z21)
+- **ถูก:** ต้อง `gpio_hold_en(pin)` กับทุกขา digital ที่ต้องคงระดับเสมอ (คำแนะนำนี้ถูกในทุกกรณี) กลไกที่เห็นจากโค้ด: เมื่อเปิด `gpio_deep_sleep_hold_en()` ขา digital (GPIO26-48) ที่ไม่ได้ถูก hold และ `esp_gpio_is_reserved` เป็นเท็จ จะถูกสั่ง input disable, output disable, pull-up disable, pull-down disable และ function = GPIO ก่อนเข้า deep sleep [VER]  ขาที่ `esp_gpio_is_reserved` เป็นจริงจะถูกข้ามการ isolate [VER] (EV-40 Z15) และ `gpio_config()` จองขาเมื่อ mode มี output [VER] (EV-41 Z18, Z21) จึงคาดว่าขาที่ตั้ง output ด้วย `gpio_config()` ถูกข้าม ส่วนขาที่ตั้งด้วย `gpio_set_direction()` ไม่เห็นว่ามีการจอง เพราะใน `gpio.c` มีการเรียก reserve เพียงที่ :390 [INF] ระดับจริงของขาที่ถูกข้ามหรือไม่ถูก hold ตอน digital domain ดับ ไม่มีหลักฐานทั้งสองทาง จึงห้ามเขียนว่าขา "ลอย" [UNV] (รอ [HW] T7)  ถ้าไม่เปิด `gpio_deep_sleep_hold_en()` ฟังก์ชัน isolate `return` ทันทีและไม่แตะขา
+- **หลักฐาน:** [VER] `sleep_gpio.c` ฟังก์ชัน `sleep_gpio_isolate_one_pin` สาขา `#else` และลูป `pad_mask` (EV-39 Z8) · `SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD` ไม่พบใน soc_caps.h ของ S3 (EV-39 Z7) · [VER] `esp_gpio_is_reserved` ถูกใช้เป็นเงื่อนไขข้ามขาในลูป isolate (`sleep_gpio.c:318`) และนิยามที่ `esp_hw_support/esp_gpio_reserve.c:25` · คอมเมนต์ `gpio.c:381` "output needs reserve IO which will make esp_gpio_is_reserved return true" (EV-40 Z15)     ผู้เรียก `esp_gpio_reserve` ปิดแล้ว: `gpio_config()` จองเมื่อ mode มี output ที่ `gpio.c:390` [VER] (EV-41 Z18, Z21) และ `esp_gpio_reserve`/`esp_gpio_revoke` เป็น atomic bitmask 64 บิตใน `esp_hw_support/esp_gpio_reserve.c` [VER] (EV-41 Z18)
 - **ref:** gpio.md §0 ข้อ 24, §7.4 · **verified-in:** v6.1 (ตัวโค้ด) · **[HW]:** ยังไม่ทดสอบ (T4 ใช้ `gpio_hold_en` ครบจึงไม่น่าเจอ)
+
+### GPIO-34 [RUNTIME]
+- **ผิด:** เรียก `gpio_config()` ที่ mode มี output ซ้ำกับขาเดิม หรือกับขาที่ driver อื่นจองไว้ (LEDC, SPI, UART, I2C, RMT ฯลฯ) แล้วคาดว่าจะเงียบ
+
+- **ถูก:** คาดว่าได้ log warning `conflict found for GPIO[n]` และโค้ดยังตั้งค่าขานั้นต่อ ไม่ข้ามขา (คอมเมนต์ในโค้ด: "Right now, we just give a warning") ถ้าแค่เปลี่ยนระดับให้ใช้ `gpio_set_level()` [INF] ยังไม่ทราบว่า `gpio_reset_pin()` ล้างการจองหรือไม่ เพราะยังไม่เห็นว่า revoke ที่ `gpio.c:513` อยู่ในฟังก์ชันใด [UNV] (รอ Z23)
+
+- **หลักฐาน:** [VER] `gpio_config()`: `if ((pGPIOConfig->mode) & GPIO_MODE_DEF_OUTPUT) { uint64_t old_busy_mask = esp_gpio_reserve(bit_mask); if (old_busy_mask & bit_mask) { conflict = true; } }` แล้ว `if (conflict) { ESP_LOGW(GPIO_TAG, "conflict found for GPIO[%"PRIu32"]", io_num); }` (EV-41 Z21) · [INF] กรณีเรียกซ้ำ เพราะ `esp_gpio_reserve` คืน mask เดิมที่มีบิตนั้นอยู่แล้ว · [VER] กรณี mode ไม่มี output: ถ้า `esp_gpio_is_reserved` เป็นจริงและ input ปิดอยู่ ก็ติด conflict เช่นกัน (EV-41 Z21)
+- **ref:** gpio.md §0 ข้อ 24, §7.4 · **verified-in:** v6.1 (ตัวโค้ด) · **[HW]:** ยังไม่ทดสอบ (เสนอ T6)

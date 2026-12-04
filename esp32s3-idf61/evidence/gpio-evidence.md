@@ -1,6 +1,6 @@
 # evidence/gpio-evidence.md
 
-> เวอร์ชัน v0.10 (รอบ 5) · ใช้ประกอบ `references/peripherals/gpio.md` v3.0-rc11 และ `hotlist/GPIO.md` v0.7 · EV-01..40
+> เวอร์ชัน v0.11 (รอบ 5j) · ใช้ประกอบ `references/peripherals/gpio.md` และ `hotlist/GPIO.md` · EV-01..41 (เพิ่ม EV-41 ในรอบ 5j)
 
 > จุดประสงค์: เก็บข้อความต้นฉบับที่ใช้ยืนยัน เพื่อให้ตรวจย้อนได้เมื่อไฟล์ต้นทางถูกถอดออกจาก RAG
 > ข้อความคัดจากไฟล์ที่อยู่ใน RAG ณ รอบ 4 ย่อด้วย (...) ถ้าสงสัยให้ grep ไฟล์จริงตาม path (relative ต่อ `$IDF_PATH/components/`)
@@ -895,3 +895,74 @@ Z17 components/esp_hal_gpio/esp32s3/include/hal/gpio_ll.h:
 ```
 - ข้อมูลเพิ่มจาก RAG (ไม่ใช่ log): คำอธิบายของ `gpio_hal_hold_dis` ใน `esp_hal_gpio` ว่า "When the chip is woken up from Deep-sleep, the gpio will be set to the default mode" (ตรงกับ EV-11)
 - ข้อสรุป: (1) isolate ถูกเรียกใน deep sleep ที่บรรทัด 862 และใน light sleep เฉพาะเมื่อ `SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD` นิยาม ซึ่ง S3 ไม่นิยามตาม EV-39 Z7 จึงไม่ครอบ light sleep บน S3 (ข้อจำกัด: ค้นสองไดเรกทอรี) (2) `IO_WAKEUP_ENABLED` รวม `RTC_GPIO_TRIG_EN`, `_IO_WAKEUP_EXT0`, `_IO_WAKEUP_EXT1` ไม่เห็น timer ในนิยามนี้ (ยังไม่เห็นนิยามของ `_IO_WAKEUP_EXT0/1`) (3) ผู้เรียก `esp_gpio_is_reserved` พบใน gpio driver, I2S, Ethernet MAC, PHY และ `sleep_gpio.c` (4) ขาที่ถูกจองถูกข้ามในลูป isolate (5) ยังไม่เห็นผู้เรียก `esp_gpio_reserve` จึงยังไม่ทราบว่าขา output ที่ตั้งผ่าน gpio driver ถูกจองหรือไม่ (6) docs ยืนยันข้อจำกัด EXT1 level เดียวบนชิปที่ไม่มี per-pin ซึ่งรวม S3 (7) บรรทัด 616 ของ docs เป็นของ C2/C3 (8) บน S3 `GPIO_HOLD_MASK[0..21] = 0` ทำให้ `gpio_hal_hold_dis` กับขา 0-21 ไม่แตะ `RTC_CNTL_DIG_PAD_HOLD_REG`
+
+## EV-41 ผล verify_gpio_unv8.sh (รันบนเครื่องผู้ใช้ รอบ 5j อ่านดิบ)
+- แหล่ง: `verify_gpio_unv8.sh_verify8.log_.md` (IDF v6.1 ที่ `/root/esp/esp-idf`) path ย่อเป็น relative ต่อ `$IDF_PATH` ไฟล์ต้นฉบับมีทั้งโค้ดและผล
+- การย่อ: `(...)` คือส่วนที่ผู้ช่วยย่อ ไม่ใช่ซอร์สต้นฉบับ บรรทัด "ผู้เรียก reserve" ผู้ช่วยจัดกลุ่มจากบรรทัด grep ดิบ
+- ข้อจำกัด: ตัวอ่านไฟล์คืน Z22 แบบมี `...` คั่น จึงเห็นแค่บรรทัดที่เรียกฟังก์ชัน ไม่เห็นเนื้อฟังก์ชัน
+```text
+Z18 (grep esp_gpio_reserve / esp_gpio_revoke ทั้ง components/)
+components/esp_driver_gpio/src/gpio.c:390:                uint64_t old_busy_mask = esp_gpio_reserve(bit_mask);
+components/esp_driver_gpio/src/gpio.c:513:    esp_gpio_revoke(BIT64(gpio_num));
+components/esp_hw_support/esp_gpio_reserve.c:15:uint64_t esp_gpio_reserve(uint64_t gpio_mask)
+components/esp_hw_support/esp_gpio_reserve.c:20:uint64_t esp_gpio_revoke(uint64_t gpio_mask)
+ผู้เรียก reserve (ไม่นับ revoke):
+  app_trace/port/port_uart.c:211 · driver/twai/twai.c:321 · esp_driver_i2c/i2c_common.c:315,364 · esp_driver_i2s/i2s_common.c:1111
+  esp_driver_ledc/src/ledc.c:817 · esp_driver_mcpwm/src/mcpwm_gen.c:71 · esp_driver_rmt/src/rmt_tx.c:337,1151 · esp_driver_sdm/src/sdm.c:370
+  esp_driver_spi/src/gpspi/spi_common.c:613 · esp_driver_touch_sens/common/touch_sens_common.c:48 · esp_driver_twai/esp_twai_onchip.c:139
+  esp_driver_uart/src/uart.c:1018 · esp_eth/src/mac/esp_eth_mac_esp_gpio.c:48,57,89 · esp_hw_support/debug_probe/debug_probe.c:113
+  esp_lcd/rgb/esp_lcd_panel_rgb.c:867 · esp_psram/device/esp_psram_impl_ap_quad.c:281 · spi_flash/flash_ops.c:177
+  (esp_psram/esp32/... และ esp_psram/esp32s2/... เป็นของชิปอื่น ไม่นับเป็น S3)
+ผู้เรียก revoke อย่างเดียว: bt/porting/.../hci_driver_uart_config.c:47-54 (และสำเนาใน bt/porting_btdm/)
+--- esp_gpio_reserve.c บรรทัด 1-80
+static _Atomic uint64_t s_reserved_pin_mask = ATOMIC_VAR_INIT(~(SOC_GPIO_VALID_GPIO_MASK));
+uint64_t esp_gpio_reserve(uint64_t gpio_mask) { return atomic_fetch_or(&s_reserved_pin_mask, gpio_mask); }
+uint64_t esp_gpio_revoke(uint64_t gpio_mask) { return atomic_fetch_and(&s_reserved_pin_mask, ~gpio_mask); }
+bool esp_gpio_is_reserved(uint64_t gpio_mask) { return atomic_load(&s_reserved_pin_mask) & gpio_mask; }
+// TODO: IDF-6968 reserve the pins that not fanned out regarding the SiP version
+Z19 (grep SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD ทั้ง components/)
+components/soc/esp32s31/include/soc/Kconfig.soc_caps.in:642:config SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD
+components/soc/esp32s31/include/soc/soc_caps.h:229:#define SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD        (1)
+ใช้งาน (ไม่ใช่นิยาม): esp_hw_support/include/esp_private/esp_sleep_internal.h:101,130 · esp_hw_support/linker.lf:89 · sleep_gpio.c:197,200,213,279,303,353 · sleep_modes.c:861,902,931,993 · spi_flash/linker.lf:85
+Z20
+#if SOC_PM_SUPPORT_EXT0_WAKEUP
+#define _IO_WAKEUP_EXT0     RTC_EXT0_TRIG_EN
+#else
+#define _IO_WAKEUP_EXT0     0
+#endif
+#if SOC_PM_SUPPORT_EXT1_WAKEUP
+#define _IO_WAKEUP_EXT1     RTC_EXT1_TRIG_EN
+#else
+#define _IO_WAKEUP_EXT1     0
+#endif
+#define IO_WAKEUP_ENABLED   (RTC_GPIO_TRIG_EN | _IO_WAKEUP_EXT0 | _IO_WAKEUP_EXT1)
+Z21 gpio.c ช่วง 360-420 (คัดบรรทัดสำคัญ)
+            // Also the func sel will always be set to GPIO function in this function
+            // so IO conflict check is tight here
+            uint64_t bit_mask = BIT64(io_num);
+            bool conflict = false;
+            if (esp_gpio_is_reserved(bit_mask) && gpio_hal_input_is_enabled(gpio_context.gpio_hal, io_num)) { conflict = true; }
+            if ((pGPIOConfig->mode) & GPIO_MODE_DEF_OUTPUT) {
+                // need to reserve the pin if it is used as an output
+                uint64_t old_busy_mask = esp_gpio_reserve(bit_mask);
+                if (old_busy_mask & bit_mask) { conflict = true; }
+            } else {
+                // gpio output will be disabled, so should skip for any reserved output pins
+                if (esp_gpio_is_reserved(bit_mask) && !gpio_hal_input_is_enabled(gpio_context.gpio_hal, io_num)) { conflict = true; }
+            }
+            if (conflict) {
+                ESP_LOGW(GPIO_TAG, "conflict found for GPIO[%"PRIu32"]", io_num);
+                // Right now, we just give a warning
+                // Later, we should skip the pin and continue with the next one
+            }
+#if SOC_RTCIO_PIN_COUNT > 0
+            if (rtc_gpio_is_valid_gpio(io_num)) { rtc_gpio_deinit(io_num); }
+#endif
+Z22
+849:static esp_err_t FORCE_IRAM_ATTR esp_sleep_start_safe(uint32_t sleep_flags, uint32_t reject_triggers, bool deep_sleep, pmu_sleep_config_t *config)
+851:static esp_err_t FORCE_IRAM_ATTR esp_sleep_start_safe(uint32_t sleep_flags, uint32_t reject_triggers, bool deep_sleep, rtc_sleep_config_t *config)
+(...)
+1186:        result = esp_sleep_start_safe(sleep_flags, reject_triggers, deep_sleep, &config);
+```
+- ข้อสรุปที่ใช้ได้: (1) `gpio_config()` จองขาเมื่อ mode มี output (`gpio.c:390`) และเมื่อพบขาที่จองอยู่แล้วจะ log warning แล้วตั้งค่าต่อ ไม่ข้ามขา [VER] (2) ทั้ง `components/` นิยาม `SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD` เฉพาะ `soc/esp32s31` ไม่ใช่ S3 [VER] (3) `IO_WAKEUP_ENABLED` = `RTC_GPIO_TRIG_EN | _IO_WAKEUP_EXT0 | _IO_WAKEUP_EXT1` ไม่มี timer [VER] (4) reserve map เป็น bitmask 64 บิตใน RAM เริ่มต้นเป็น `~SOC_GPIO_VALID_GPIO_MASK` [VER] (5) ใน `gpio.c` มีเรียก reserve เพียง :390 และ revoke :513 ตามผล grep ของ Z18 จึงคาดว่า `gpio_set_direction()` ไม่จอง [INF] รอ Z23
+- ข้อสรุปที่ใช้ไม่ได้: (a) Z22 ไม่พิสูจน์ว่ามีหรือไม่มีการสลับ stack เพราะไม่เห็นเนื้อฟังก์ชันและไม่เห็นเงื่อนไขสาขา `if` ก่อน `else` [UNV] (b) ผลของ `esp32s31` ห้ามนับเป็น S3 (PROTOCOL B.5 ข้อ 18) (c) ผล Z18-Z22 ไม่บอกระดับจริงของขาที่ถูกข้ามการ isolate

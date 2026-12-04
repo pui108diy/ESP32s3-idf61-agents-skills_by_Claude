@@ -1,86 +1,147 @@
 # HANDOFF.md — ส่งต่อ session (เขียนทับทุกครั้งที่ปิด session)
+> ออกเมื่อสิ้นสุด S2 รอบ 5j (GPIO) · ผู้รับ: S3 (ถ้าทำ sleep.md คือรอบ 1 ของ SLEEP · ถ้ากลับมาทำ GPIO ต่อคือรอบ 5k) · ฉบับนี้แทนที่ HANDOFF ทุกฉบับก่อนหน้า
+> เลข S ในไฟล์นี้เป็นค่าที่ AI ประมาณ ผู้ใช้แก้ให้ตรงเองตอนส่งต่อ
+> อ่านจากบนลงล่าง: ส่วน 0-3 คือภาพรวมและวิธีทำงาน ส่วน 4-8 คือสถานะและความรู้ที่ได้ ส่วน 9-10 คือสิ่งที่ต้องทำต่อ
 
-> ออกเมื่อสิ้นสุดรอบ 5c · ผู้รับ: session ถัดไป (รอบ 6)
+## 0. สรุป 30 วินาที
+- เรากำลังสร้างชุดไฟล์ "skill" ให้ AI agent เขียน ตรวจ แก้โค้ด ESP32-S3 บน ESP-IDF v6.1 ได้ถูกต้อง โดยไม่ต้องค้นเว็บทุกครั้ง
+- ทุกข้อเท็จจริงมีป้ายบอกที่มา: ตรวจกับซอร์สจริงแล้ว อนุมานเอา หรือยังไม่ยืนยัน
+- ทำเสร็จถึง API กลุ่ม GPIO ระดับ RC (`gpio.md` v3.0-rc12) ยังไม่ FINAL เพราะรอผลทดสอบบนบอร์ดจริง ([HW]) และผลรัน `verify_gpio_unv9.sh`
+- งานถัดไป: (A) ปิดข้อค้างของ GPIO แล้วค่อยออก final หรือ (B) เริ่มกลุ่ม sleep ทั้งสองงานทำขนานกันได้ คนละ session
+- ผู้ใช้เป็นคนตัดแปะ Edit Block และบันทึก CHANGELOG เอง AI ออกข้อความให้ตัดแปะ
 
-## 1. บริบท
-- เป้าหมาย: skill สำหรับ agent เขียนโค้ด ESP32-S3 + ESP-IDF v6.1 ให้ถูกต้องโดยไม่ต้องค้นเว็บบ่อย
-- แนวทาง: อิง RAG เป็นหลัก ค้นเว็บเสริม ระบุที่มาทุกข้อ (RAG vs เว็บ vs ผลรันของผู้ใช้ [VER]/[HW])
-- สภาพแวดล้อม: AI พิมพ์ไฟล์ในแชท มนุษย์คัดลอก/วาง อัปโหลดเข้า RAG ทุกสิ้น session แก้ไฟล์ด้วย Edit Block (PROTOCOL B.6, ≤5 จุด/ไฟล์ ไม่งั้นออกไฟล์เต็ม)
-- แชท/RAG รับ `.txt` และ `.docx` เท่านั้น (ต้นฉบับ `.md` ให้ผู้ใช้คัดลอกเป็น `.txt` ตอนอัปโหลด) RAG รับไฟล์เดี่ยว ไม่รับไดเรกทอรี และจำกัด 10 ไฟล์ จึงต้องมี evidence file ก่อนถอดไฟล์ต้นทาง (PROTOCOL B.5 ข้อ 6)
-- การอ่านไฟล์แนบ: ตัวอ่านดึงเฉพาะส่วนตามคำถาม ต้องสั่ง "คัดลอกตรงตัวอักษร ไม่สรุป" (PROTOCOL B.1) รอบ 5 เคยได้ข้อสรุปผิด 2 จุดเพราะถามแบบทั่วไป
-- ผู้ใช้: พื้นฐานฮาร์ดแวร์, asm MCU 8 บิต, โค้ดภาษาอื่น (ต้องให้ภาพใหญ่ ภาพย่อย การประยุกต์ใช้)
-- บอร์ดผู้ใช้: ESP32-S3 มีจอและปุ่มบนบอร์ด ต้องดู schematic ก่อนเลือก `LAB_BTN_GPIO`/`LAB_HOLD_GPIO` ปัญหา flash ของอุปกรณ์ยังแก้ไม่ได้ จึงยังไม่มีผล [HW] ผู้ใช้ให้ทำ API อื่นไปก่อน
+## 1. ภาพรวมโครงการ
+### 1.1 ทำไมต้องมี skill นี้
+- AI มักเขียนชื่อ API, macro, signature ของ ESP-IDF ผิดแบบเนียน (hallucination) โดยเฉพาะเมื่อ v5.x เปลี่ยนเป็น v6.x และเมื่อชิปแต่ละรุ่นมี capability ไม่เท่ากัน
+- ต้องการ reference ที่ตรวจกับต้นฉบับแล้ว และบอกได้ว่าแต่ละประโยคมีหลักฐานระดับไหน เพื่อให้ agent เชื่อได้ตามระดับ
+- ผู้ใช้ตั้งใจเผยแพร่ skill เป็นสาธารณะภายหลัง จึงต้องอ่านรู้เรื่องทั้งคนและ agent หลายค่าย ไม่ผูกกับโมเดลใดโมเดลหนึ่ง
 
-## 2. ไฟล์ในชุด skill ณ ตอนนี้ (ให้ผู้รับนับซ้ำจากไฟล์ก่อนประกาศ)
+### 1.2 ผู้ใช้และสิ่งแวดล้อม
+- ผู้ใช้มีพื้นฐาน hardware, asm ของ MCU 8 บิต, และ coding ภาษาอื่น อธิบายแบบ ภาพใหญ่ → ภาพย่อย → การประยุกต์ใช้ และเทียบกับ MCU 8 บิตได้
+- บอร์ด: ESP32-S3 มีจอและปุ่ม ยังไม่เคยส่งผล [HW] จึงห้ามอ้างว่ามี
+- ESP-IDF v6.1 อยู่ที่ `/root/esp/esp-idf` ผู้ใช้เป็นคนรันสคริปต์ตรวจเองและเก็บผลเป็นไฟล์ `.md` ที่มีโค้ดคู่ผลรัน ชื่อ `verify_gpio_unvN.sh_verifyN.log_.md`
+- ตอบเป็นภาษาไทย อ้างที่มาให้ครบว่าส่วนไหนมาจาก RAG ส่วนไหนจากเว็บ
 
-| ไฟล์                                      | เวอร์ชัน   | สถานะ                                                                                              |
-| ----------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------- |
-| SKILL.md                                  | v0.4-draft | Router (มีเฉพาะ gpio)                                                                              |
-| PROTOCOL.md                               | v0.4-draft | A, B (มี [VER], B.1 เรื่องรูปแบบไฟล์/การอ่านไฟล์, B.2 tools+labs, B.5 ข้อ 1-13, กฎ edit ≤5 จุด)    |
-| CHANGELOG.md                              | —          | รอบ 1-5c                                                                                           |
-| HANDOFF.md                                | —          | ไฟล์นี้                                                                                            |
-| references/peripherals/gpio.md            | v3.0-rc6   | RC รอ [HW] และปิด [UNV] §13                                                                        |
-| hotlist/GPIO.md                           | v0.3       | 29 entry (GPIO-01..29) นับจาก heading `### GPIO-`                                                  |
-| evidence/gpio-evidence.md                 | v0.4       | EV-01..3[n]4                                                                                       |
-| tools/verify_gpio_unv.sh                  | v0.1       | รันแล้ว (ผลเดิมชื่อ verify.log)                                                                    |
-| tools/verify_gpio_unv2.sh                 | v0.1       | รันแล้ว (verify2.log)                                                                              |
-| tools/verify_gpio_unv3.sh                 | v0.1       | X1-X3 รันแล้ว (verify3.log) · **X4 ใหม่ยังไม่ได้รัน**                                              |
-| tools/verify_gpio_unv*.sh_verify*.log_.md | —          | ผู้ใช้จะบันทึกต่อไปตามกฎ B.5 ข้อ 11                                                                |
-| labs/gpio_lab01.md                        | v1.2       | ไฟล์เดียว (วิธีทำ+ซอร์ส) T0 ต้อง build ซ้ำหลัง EDIT 2-8, 56-57 · T1 PENDING-RUN · T2-T4 PENDING-HW |
+### 1.3 หลักการ
+- เก็บส่วนที่ถูกของงานเดิม (ของ GLM) ไม่เขียนใหม่จากความจำ แยกข้อมูลตามแหล่งให้ชัด
+- ตรวจ signature และเงื่อนไขการใช้จริงกับซอร์ส v6.1 ก่อนเขียนเป็นข้อเท็จจริง
+- ผล build ผ่าน ([BUILD]) ไม่พิสูจน์พฤติกรรม ต้องมี [HW] จึงยืนยันพฤติกรรมบนบอร์ด
 
-## 3. RAG ที่แนะนำ (จำกัด 10 ไฟล์)
-- เก็บ: TRM 2 ไฟล์, Product Overview, migration guide, `esp_sleep.h + soc` (ใช้กับ sleep.md และ soc_caps ของทุก API), `projects_skills.docx`
-- ถอดได้หลังอัปโหลด skill pack รอบ 5c: `components_esp_driver_gpio`, `components_esp_hal_gpio`, `gpio.rst`, `gpio.md_reference_api_skill.docx`
-- เพิ่ม: skill pack (SKILL, PROTOCOL, CHANGELOG, HANDOFF, gpio.md, hotlist, evidence, labs, ผล verify log รวมเป็นไฟล์เดียวหรือสองไฟล์) + ไฟล์ sleep (ดูงาน B)
+## 2. สถาปัตยกรรมของ skill
+```text
+skills/esp32s3-idf61/
+├── SKILL.md         Router: บอกว่าเรื่องไหนไปอ่านไฟล์ไหน (ตาราง Dependency Map เก็บจำนวนข้อ Hot-List กับเวอร์ชัน/สถานะของ reference)
+├── PROTOCOL.md      กติกา A: สำหรับ agent ที่ใช้ skill / B: สำหรับคนและ AI ที่สร้าง skill
+├── CHANGELOG.md     เวอร์ชันคอนโทรลรวม 3 ส่วน: ตารางที่ 1 สถานะล่าสุดของ reference (พร้อมไฟล์ร่วม) · ตารางที่ 2 เวอร์ชัน SKILL/PROTOCOL · ส่วนที่ 3 system changelog
+├── changelog/gpio.md  ประวัติละเอียดของ GPIO (หัวรอบใหม่อยู่บนสุด) · API อื่นสร้างไฟล์ของตัวเองเมื่อเริ่มทำ
+├── HANDOFF.md       ไฟล์นี้ (เขียนทับทุกครั้ง)
+├── references/peripherals/gpio.md   ความรู้หลักของ API กลุ่ม GPIO · หัวไฟล์เก็บเวอร์ชันของไฟล์คู่ · §14 เก็บสถานะปัจจุบัน
+├── hotlist/GPIO.md  รายการกับดักที่ AI มักพลาด รหัส GPIO-01..34 (ห้ามเปลี่ยนเลข ห้ามซ้ำ)
+├── evidence/gpio-evidence.md        ข้อความต้นฉบับจากซอร์ส/ผลรัน รหัส EV-01..41
+├── tools/verify_gpio_unv*.sh        สคริปต์อ่านอย่างเดียว ผู้ใช้รันแล้วเก็บผลคู่โค้ดเป็น .md
+└── labs/gpio_lab01.md               โปรเจกต์ทดสอบ (ซอร์สครบในไฟล์เดียว)
+```
 
-## 4. ข้อเท็จจริงที่ปิดแล้ว (ไม่ต้องตรวจซ้ำ)
-- ขา 0-21, 26-48 (45 ขา) · RTC GPIO 0-21 · ไม่มี input-only
-- S3 ไม่มี (soc_caps.h, [VER]): flex glitch filter, hysteresis, `HOLD_SINGLE_IO_IN_DSLP`, RTC edge wake, EXT1 per-pin, `SOC_GPIO_SUPPORT_ETM` · มี: pin glitch filter, force hold, dedicated GPIO, `gpio_deep_sleep_hold_en/dis`
-- IDF ของผู้ใช้ = v6.1 · sdkconfig: `CONFIG_SOC_GPIO_VALID_GPIO_MASK=0x1FFFFFFFFFFFF` ไม่ตรงกับ mask จริง ห้ามใช้
-- `gpio_wakeup_enable` ตั้ง intr type เป็น level · `gpio_wakeup_disable` ไม่คืนค่า [VER] (ใช้ `gpio_set_intr_type` ซ้ำ)
-- `gpio_pad_select_gpio` ชื่อเปล่าไม่มีประกาศใน v6.1 · IDF hint: ชื่อ ROM GPIO เก่าถูก "เปลี่ยนชื่อ" ไป `esp_rom_gpio.h` (ไม่ใช่ลบ) · ตรงตัว = `esp_rom_gpio_pad_select_gpio(uint32_t)` · โค้ดแอปใหม่ใช้ `gpio_reset_pin`/`gpio_config`
-- `esp_sleep_get_ext1_wakeup_status()` ไม่ deprecated · `esp_sleep_get_wakeup_cause()` deprecated · `ESP_EXT1_WAKEUP_ALL_LOW` deprecated · `ESP_PD_DOMAIN_RTC8M` ไม่พบเป็น deprecated (ข้อความสรุปเก่าผิด)
-- `esp_sleep_get_wakeup_causes()` คืน `uint32_t` ใช้ `BIT()`; GPIO=bit7, TIMER=bit4
-- `GPIO_HOLD_MASK[]` ของ S3: ดัชนี 0-21 = 0, ดัชนี 22.. = BIT(1).. (ดัชนี 26 = BIT(5)) ตรงกับ TRM; ดัชนี 30+ ยังไม่เห็น
-- GPIO3 ไม่มี internal pull
+### 2.1 หลักฐานไหลอย่างไร (ต้องเข้าใจก่อนแก้อะไร)
+1. มีข้อสงสัย (ติดป้าย [UNV] ในไฟล์ใดไฟล์หนึ่ง)
+2. AI ออกสคริปต์ `verify_gpio_unvN.sh` (อ่านอย่างเดียว ห้ามตัดผลด้วย head/tail) ให้ผู้ใช้รัน
+3. ผู้ใช้เก็บโค้ดคู่ผลรันเป็น `.md` แล้วอัปโหลด
+4. AI อ่านผลแบบคัดลอกตรงตัวอักษร (ห้ามถามกว้างๆ ให้สรุป) แล้วบันทึกเป็น EV-nn ใน evidence
+5. ปรับ hotlist และ reference ให้ตรง พร้อมป้ายใหม่ ([UNV] → [VER] หรือยังคง [UNV])
+6. บันทึกใน `changelog/<api>.md` และ `CHANGELOG.md` แล้วออก HANDOFF ใหม่
 
-## 5. งานถัดไป (เรียงลำดับ)
+### 2.2 ป้ายหลักฐาน (ท้ายทุกประโยคที่เป็นข้อเท็จจริง)
+| ป้าย | ความหมาย |
+|---|---|
+| [H61] [C61] [SOC] [T61] [MIG] | header / ซอร์ส / soc_caps / เอกสาร / migration guide ของ v6.1 |
+| [TRM] [DS] [RST] | Technical Reference Manual / Datasheet / ไฟล์ .rst ของเอกสาร API |
+| [VER] | ยืนยันจากข้อความดิบของซอร์สหรือผลรันสคริปต์ (มี EV-nn กำกับ) |
+| [BUILD] | build ผ่านบน v6.1 (ไม่พิสูจน์พฤติกรรม) |
+| [HW] | ผลจากบอร์ดจริง (ตอนนี้ยังไม่มี) |
+| [INF] | อนุมานจากหลักฐาน ยังไม่ได้ยืนยันตรงๆ |
+| [GLM] | มาจากเอกสารของ GLM ยังไม่ตรวจ ห้ามใช้เป็นข้อเท็จจริงในโค้ดที่ส่งมอบ |
+| [UNV] | ยังไม่ยืนยัน ห้ามใช้เป็นข้อเท็จจริง |
+tag ของกับดัก: [COMPILE] [RUNTIME] [SILENT]
 
-### งาน A — ปิด gpio (เมื่อมีข้อมูลใหม่)
-- รัน `bash tools/run_verify.sh tools/verify_gpio_unv3.sh` เพื่อได้ X4 (อาร์เรย์ `GPIO_HOLD_MASK` ฉบับเต็ม) แล้วแนบผลเป็น `.txt` → ปิด gpio.md §13 ข้อ 3 (ยืนยัน GPIO38 = BIT(17)) ด้วย Edit Block
-- build ซ้ำหลังวาง EDIT 2-8, 56-57 → แจ้งผล T0 (v1.2)
-- ผล T1 (ไม่ต้องต่อวงจร) → เทียบตาราง "ผลที่คาด" ใน labs/gpio_lab01.md §7; ผล T2-T4 เมื่อบอร์ดพร้อม → ติดป้าย [HW] ใน gpio.md §11 และ hotlist (GPIO-05, 08, 24, 25)
-- ออก gpio.md v3.0 final เมื่อ [UNV] ที่กระทบโค้ดปิดหมด (ตอนนี้เหลือ §13 ข้อ 1-2 ที่ต้อง [HW], ข้อ 3, และข้อ 5-6 ที่ไม่กระทบโค้ดแอปหลัก) และตัดคำว่า RC
-- งานเสริมเมื่อบอร์ดพร้อม: T5 ทดสอบ `gpio_hold_en` บน RTC GPIO (0-21) ว่าต้องคู่ `gpio_deep_sleep_hold_en` หรือไม่; ทดสอบ GPIO-24 และ GPIO-25
-- ตัวเลือกเสริม: เพิ่ม GPIO-30 เรื่องชื่อ ROM เก่ากลุ่ม `gpio_pad_pullup`/`gpio_matrix_in/out` เมื่อยืนยันการจับคู่ชื่อและพารามิเตอร์แล้ว (ตอนนี้เป็น [INF] ใน gpio.md §13 ข้อ 6)
+## 3. วิธีทำงานกับผู้ใช้ (กติกาที่ session ใหม่ต้องทำตาม)
+- **ไฟล์ที่ผู้ใช้แนบในแชท:** HANDOFF.md, PROTOCOL.md, CHANGELOG.md และไฟล์ของ API ที่จะทำ (reference, hotlist, evidence, ผลรัน) ให้อ่านด้วยการสั่ง "คัดลอกตรงตัวอักษร" เป็นส่วนๆ ไม่สรุป ส่วน RAG ใช้ค้นเป็นชิ้น ผลค้นอาจไม่ครบ ถ้าเห็นไม่ครบให้บอกและขอ
+- **ห้ามสมมติว่ารู้ไฟล์ที่ไม่เคยเห็น** ถ้าเห็นบล็อกเดิมไม่ครบ ห้ามออก Edit Block ให้ขอผู้ใช้วางส่วนนั้นก่อน
+- **รูปแบบ Edit Block** (ผู้ใช้ตัดแปะได้ทันที):
+  - หัวเรื่อง: `EDIT <เลข> — ไฟล์: <path> — เวอร์ชันฐาน: <เดิม> → <ใหม่>`
+  - บรรทัด `ตำแหน่ง:` ระบุหัวข้อและข้อความต้นบรรทัดที่ใช้หา และ `การกระทำ:` เป็น REPLACE / INSERT-AFTER / INSERT-BEFORE / DELETE
+  - `ของเดิม:` และ `ของใหม่:` แต่ละอันเป็น fenced markdown block แยกกัน (ของเดิมต้องตรงทุกตัวอักษร)
+  - ห้ามใช้ "ประมาณ", "ทำนองนี้", "..." ในบล็อก · ทุก edit แก้บรรทัดเวอร์ชันฐาน · จบชุดด้วย "ผลที่ควรเห็น" 1-3 ข้อ
+  - **เลข EDIT เริ่ม 1 ใหม่ทุก session** (ผู้ใช้เป็นคนอ่านและวางเอง) ผู้ใช้วางตามลำดับเลขจากบนลงล่าง จึงห้ามข้ามเลขหรือสลับลำดับ ภายใน session เดียวกันเลขห้ามซ้ำ S2 ใช้เลข 136-186 เพราะรับต่อเลข 135 จาก session ก่อน
+- **สคริปต์ verify:** ผู้ใช้เป็นคนรัน สคริปต์ต้องอ่านอย่างเดียวและพิมพ์ผลเต็ม ค้นด้วย path เฉพาะ ห้ามใช้ `grep -r` หรือ `find -path '*esp32s3*'` เพราะปนกับ `esp32s31`
+- **รูปแบบไฟล์:** RAG และแชทรับเฉพาะ `.txt` และ `.docx` ไฟล์ `.md` ต้องคัดลอกเป็น `.txt` ก่อน RAG รับเป็นไฟล์เดี่ยว ไม่รับไดเรกทอรี
+- **เลขรหัส:** GPIO-01..34 ห้ามรีนัมเบอร์ ห้ามเลขซ้ำ กลุ่มถัดไปใช้รหัส SLEEP-nn ของ GLM ต่อจากเลขเดิม
+- **ที่เก็บเวอร์ชัน (แต่ละอย่างที่เดียว):** เวอร์ชันไฟล์คู่อยู่ที่หัว reference · hotlist/evidence ระบุเวอร์ชันตัวเองและจำนวนที่เพิ่ม · §14 ของ reference เก็บสถานะปัจจุบันและอ้าง path เท่านั้น · SKILL.md Dependency Map เก็บจำนวนข้อและเวอร์ชัน/สถานะ · CHANGELOG.md ตารางที่ 1 เก็บเวอร์ชันล่าสุดพร้อมวันที่
+- **ปิด session ต้องออกครบสี่:** (1) ไฟล์/Edit Block ที่เปลี่ยน (2) Edit ของ `changelog/<api>.md` เพิ่มหัวรอบบนสุด (3) Edit ของ `CHANGELOG.md`: ตารางที่ 1 ออก 2 บล็อก (DELETE แถวเก่า + INSERT แถวใหม่บนสุด) ตารางที่ 2 แก้เวอร์ชันถ้า SKILL/PROTOCOL เปลี่ยน และส่วนที่ 3 (system changelog) ถ้าระบบเปลี่ยน (4) HANDOFF ฉบับใหม่ที่มีส่วนภาพรวมและเลข session
+- **ศัพท์:** S = session นับรวมทุก API · รอบ = รอบของ API นั้นๆ (GPIO 5j, SLEEP รอบ 1) ห้ามใช้คำว่า "รอบ" แทน session
+- **นับรอบ:** ถ้าทำ API เดิม ให้อ่าน `changelog/<api>.md` จนเข้าใจลำดับก่อน แล้วใช้เลขรอบล่าสุด + 1 step เท่านั้น (GPIO ล่าสุด 5j → 5k) ถ้าเริ่ม API ใหม่ เริ่มรอบ 1
+- **อ่านไฟล์เป็นช่วง:** ตัวอ่านไฟล์ส่งเฉพาะส่วนที่ตรงกับคำถาม และ RAG ส่งชิ้นตามความคล้าย (ไม่มีทางสั่งอ่านต่อ) ให้อ่านไฟล์สำคัญเป็นช่วงตามหัวข้อ (เช่น ส่วน A / B.1-B.5 / B.6-B.9) สั่ง "คัดลอกตรงตัวอักษร" ตรวจกับรายการหัวข้อ แล้วแจ้งผู้ใช้ว่าอ่านครบหัวข้อไหน ห้ามอ้างว่า "ยังไม่เห็นไฟล์ทั้งหมด" โดยไม่ลองอ่านทีละช่วง ถ้าแก้เกิน 5 จุดและอ่านครบแล้ว ให้ออกไฟล์เต็มในแชทได้
 
-### งาน B — sleep.md (เริ่มได้เลย ไม่ต้องรอ [HW])
-- ขอจากผู้ใช้: `esp_sleep.h` (มีแล้ว), `esp_hw_support` ส่วน sleep (`sleep_modes.c`, `Kconfig`), `esp_pm` (`esp_pm.h` + Kconfig) ถ้ามีที่ว่าง, เอกสาร `api-reference/system/sleep_modes`
+## 4. ประวัติโดยย่อ (รายละเอียดอยู่ใน `changelog/gpio.md`)
+- รอบ 1-2: ตรวจ gpio.md ของ GLM (v2.3) กับ header v6.1 พบข้อผิด 11 จุด สร้างโครงสร้างใหม่ และโปรเจกต์ gpio_lab v1
+- รอบ 3: ปิด [UNV] ด้านความสามารถของ S3 (soc_caps), build ผ่านบน v6.1 [BUILD], รหัสกับดักชั่วคราว GPIO-Pnn
+- รอบ 4: hotlist 29 ข้อ, แยก evidence ออกเป็นไฟล์เพื่อถอดไฟล์ต้นทางจาก RAG ได้
+- รอบ 5-5i: ผู้ใช้รัน `verify_gpio_unv.sh` ถึง `unv7.sh` ปิดกลไก hold/isolate/wake ของ GPIO เพิ่ม GPIO-30..33
+- รอบ 5j (S2): อ่านผล verify8 (Z18-Z22) ออก EV-41 แก้ GPIO-32/33 เพิ่ม GPIO-34 ออก gpio.md rc12 เปลี่ยนโครงสร้างบันทึกเป็น changelog/ + CHANGELOG.md ตาราง เขียน HANDOFF ใหม่ ออก verify9
+
+## 5. สถานะ
+- เวอร์ชันล่าสุดของ reference ทุกตัวดูที่ `CHANGELOG.md` ตารางที่ 1 (ไม่ซ้ำไว้ที่นี่)
+- เป้าหลังวาง Edit ของ S2 ครบ: gpio.md v3.0-rc12 · hotlist v0.8 (34 ข้อ นับด้วย `grep -c '^### GPIO-'`) · evidence v0.11 (EV-01..41 นับด้วย `grep -c '^## EV-'`) · PROTOCOL v0.11-draft
+- `tools/verify_gpio_unv9.sh` ใหม่ ยังไม่รัน (Z23-Z26) · `labs/gpio_lab01.md` มี T1-T4 เท่านั้น T5-T7 เสนอไว้ใน gpio.md §11 ยังไม่เขียนในแล็บ
+
+## 6. ความรู้ GPIO ที่ได้แล้ว (ฉบับย่อ ให้ทำ sleep.md ต่อได้โดยไม่ต้องเปิด gpio.md ทั้งไฟล์)
+- **ขา:** S3 มี GPIO0-21 (ขา RTC) และ GPIO26-48 (ขา digital) GPIO22-25 ไม่มีจริง GPIO26-32 ใช้กับ flash/PSRAM (GPIO-04, GPIO-18) GPIO3 ไม่มี pull ภายใน (GPIO-06)
+- **hold ขา digital (26-48) ข้าม deep sleep:** ต้องเรียก `gpio_hold_en(pin)` ทุกขาที่ต้องคงระดับ และ `gpio_deep_sleep_hold_en()` ด้วย [H61] (GPIO-05) ตื่นแล้วต้องตั้งสถานะให้เท่าเดิมก่อน `gpio_hold_dis` ไม่งั้นระดับเปลี่ยน (GPIO-08)
+- **hold ขา RTC (0-21):** `gpio_hold_en` ส่งต่อ `rtc_gpio_hold_en` ตั้งบิตใน `RTC_CNTL_PAD_HOLD_REG` คนละรีจิสเตอร์กับ `gpio_deep_sleep_hold_en()` จึงไม่ต้องคู่กัน [VER] พฤติกรรมบนบอร์ดรอ [HW] T5
+- **isolate ก่อน deep sleep:** เมื่อเปิด `gpio_deep_sleep_hold_en()` ระบบ isolate ขา digital ที่ไม่ได้ hold และ `esp_gpio_is_reserved` เป็นเท็จ (ปิด input/output/pull ตั้ง function เป็น GPIO) [VER] ขาที่ถูกจองถูกข้าม [VER] (GPIO-33)
+- **reserve map:** bitmask 64 บิตใน RAM (`s_reserved_pin_mask`) driver ต่างๆ เรียก `esp_gpio_reserve` ตอนใช้ขา `gpio_config()` จองเมื่อมี output และถ้าชนจะ log warning แล้วตั้งค่าต่อ (GPIO-34) เปรียบกับ MCU 8 บิตคือ semaphore bitmap ที่ driver เช็คกันเอง ไม่ใช่ฮาร์ดแวร์
+- **stack:** deep-sleep hold เปิดอยู่ task ที่เรียก `esp_deep_sleep_start()` ต้องมี stack ใน internal RAM ไม่งั้น assert (GPIO-32) macro `SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD` ไม่นิยามบน S3 ดังนั้น isolate เกิดเฉพาะเส้นทาง deep sleep
+- **ปลุก:** EXT1 บน S3 ตั้ง level เดียวกันทุกขา (GPIO-25) `ESP_EXT1_WAKEUP_ALL_LOW` ไม่มีบน S3 (GPIO-26) wake causes ต้องครอบ `BIT()` (GPIO-17) ตอนตื่นจาก deep sleep ระบบเรียก `esp_deep_sleep_wakeup_io_reset()` ปลด hold ให้ขา EXT1 และขา HP periph PD เมื่อ wakeup-enable AND `IO_WAKEUP_ENABLED` ไม่เป็นศูนย์ ถ้าปลุกด้วย timer อย่างเดียว แอปน่าจะต้อง `gpio_hold_dis` เอง [INF]
+
+## 7. ยังเปิดอยู่
+- **[HW] ทั้งหมด:** T1-T4 (มีในแล็บ) T5-T7 (เสนอ ยังไม่เขียน) ยังไม่มีผลบอร์ด
+- **Z23-Z26 ใน verify9:** (Z23) `gpio_set_direction`/`gpio_output_enable` จองขาหรือไม่ และ revoke `gpio.c:513` อยู่ฟังก์ชันใด (Z24) ขา EXT0 ถูกปลด hold ที่ใดตอนตื่น (Z25) เงื่อนไขสาขา `if` ก่อน `else` ที่ `sleep_modes.c:1186`, เนื้อ `esp_sleep_start_safe` เรื่อง stack, และ S3 นิยาม `SOC_PM_CPU_RETENTION_BY_SW` หรือไม่ (Z26) บรรทัดคอมเมนต์ของ `RTC_GPIO_TRIG_EN`
+- **gpio.md §13:** ข้อ 1 (EXT1 ราย-level [HW]) ข้อ 3-4 (ROM `esp_rom_gpio_*`) ข้อ 7 (TRM EXT_WAKEUP1_SEL 18 บิต ขัดกับ RTC IO 22 ขา ให้ยึด `esp_sleep.h` 0-21) ข้อ 8 (GPIO47/48 ที่ 1.8 V รุ่น R8V/R16V) ข้อ 9 (gpio.rst ตรงแท็ก v6.1 หรือไม่)
+- **[GLM] ที่ยังไม่ตรวจ:** ห้าม printf ใน ISR (GPIO-03), ลำดับ `rtc_gpio_init` (GPIO-07), "deprecated v5.0" ของ `gpio_pad_select_gpio`
+
+## 8. ความเสี่ยงและข้อผิดพลาดที่เคยเกิด
+- ผลรันต้องอ่านแบบคัดลอกตรงตัวอักษร ถ้าถามกว้างๆ ตัวอ่านไฟล์จะสรุปผิด
+- ห้ามปิด [UNV] จากข้อสรุปว่า "ไม่มี" ถ้าสคริปต์ตัดผลหรือค้นไม่ครบ
+- ผล `esp32s31` ห้ามนับเป็น S3 (PROTOCOL B.5 ข้อ 18)
+- ผลรันที่แสดงแค่บรรทัดเรียกฟังก์ชัน ห้ามสรุปพฤติกรรมในฟังก์ชัน
+- ห้ามเขียนกลไกของ GPIO-33 ว่าขาที่ถูกข้ามการ isolate "ลอย" จนกว่าจะมีผลวัด (T7)
+- Edit ต้องแก้บรรทัดเวอร์ชันหัวไฟล์ทุกครั้ง และอย่าใส่เวอร์ชันของไฟล์อื่นซ้ำหลายที่
+- ห้ามอ้างว่ามีผล [HW] จนกว่าผู้ใช้ส่งผลมา
+- ผู้ใช้อาจวาง Edit ไม่ครบ ให้ถามก่อนว่าวางถึงเลขไหน
+
+## 9. ขั้นถัดไป
+### งาน A: ปิด GPIO (session ที่ทำ GPIO ต่อ รอบ 5k)
+1. ผู้ใช้รัน `bash verify_gpio_unv9.sh > verify9.log 2>&1` เก็บโค้ดคู่ผลเป็น `verify_gpio_unv9.sh_verify9.log_.md` แล้วอัปโหลดเข้าแชทและ RAG
+2. AI อ่านผลแบบ verbatim ออก EV-42 และปรับ GPIO-32/33/34, gpio.md §0 ข้อ 24, §7.4, §13 เป็น rc13
+3. ผล [HW] T1-T7 เมื่อบอร์ดพร้อม → ติดป้าย [HW] แล้วออก v3.0 final (ตัดคำว่า RC) จะกลับมาตอนรอบไหนก็ได้ ไม่กระทบ session อื่น กระทบ SKILL.md เฉพาะแถว GPIO ใน Dependency Map
+
+### งาน B: sleep.md (รอบ 1 ของ SLEEP ไม่ต้องรอ [HW])
+- ขอไฟล์ที่ต้องใช้: `esp_sleep.h` (มีแล้ว), `sleep_modes.c`, Kconfig ของ esp_hw_support, `esp_pm.h` + Kconfig, เอกสาร api-reference/system/sleep_modes
 - ใช้ gpio.md §7 เป็นฐาน ย้ายเนื้อหา wake จากขาไปอ้างจาก sleep.md โดยไม่ทำซ้ำ
-- ต้องแก้ของ GLM ใน `projects_skills.docx`: รายการ SLEEP เดิม 68 เขียน `& ESP_SLEEP_WAKEUP_*` ไม่มี `BIT()`; ข้อความ "esp_sleep_get_ext1_wakeup_status deprecated" (ผิด [VER]); `esp_sleep_enable_timer_wakeup` (ตรวจ header)
-- รหัสกลุ่ม SLEEP: ใช้ของ GLM (SLEEP-01..08) ต่อจากเลขล่าสุด ห้ามชนและห้ามรีนัมเบอร์ ขอส่วน SLEEP เต็มของ `HALLUCINATION-HOT-LIST.md` จาก `projects_skills.docx` ก่อนจัดเลข
-- สร้าง `evidence/sleep-evidence.md`, `tools/verify_sleep_unv.sh` (ไม่ตัดผล ใช้ `sed -n`) และ `labs/sleep_lab01.md` (ถ้ามีโปรเจกต์) พร้อมกัน
-- ข้อควรตรวจแรกสุด: `esp_sleep_pd_config`, `esp_sleep_enable_timer_wakeup` (พารามิเตอร์/คืนค่า), `esp_light_sleep_start`, `CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP`, ext0/ext1 และ wake ผ่าน `esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown`
+- ของ GLM ที่ต้องแก้: SLEEP รายการเดิม 68 เขียน `& ESP_SLEEP_WAKEUP_*` ไม่มี `BIT()` · ข้อความ "esp_sleep_get_ext1_wakeup_status deprecated" ผิด [VER] · ตรวจ `esp_sleep_enable_timer_wakeup` กับ header
+- ขอส่วน SLEEP เต็มของ HALLUCINATION-HOT-LIST.md ก่อนจัดเลข SLEEP-nn
+- สร้างพร้อมกัน: `evidence/sleep-evidence.md`, `tools/verify_sleep_unv.sh`, `labs/sleep_lab01.md`, `changelog/sleep.md` และเพิ่มแถว SLEEP ในตารางที่ 1 ของ CHANGELOG.md
+- ตรวจแรกสุด: `esp_sleep_pd_config`, `esp_sleep_enable_timer_wakeup`, `esp_light_sleep_start`, `CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP`, ext0/ext1, `esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown`
 
-### งาน C — เครื่องมือ (ทำเมื่อมี gpio + sleep แล้ว)
-- `tools/lint.py` ตรวจรหัสสองทาง reference ↔ hotlist, ตรวจ fence, นับ entry สร้าง STATUS
+### งาน C: เครื่องมือ (หลังมี gpio และ sleep)
+- `tools/lint.py` ตรวจรหัสสองทาง reference ↔ hotlist, ตรวจ fence, นับ entry
 - `index/api-index.tsv` ของ gpio · `dedic_gpio.md`
 
-## 6. ความเสี่ยง/ข้อควรระวัง
-- ผล verify ที่ AI อ่านต้องมาจากคำสั่ง verbatim ถ้า AI ได้ข้อความสรุป ห้ามปิด [UNV] จากข้อสรุป "ไม่มี"
-- `grep -A` ตัดนิยามกลางอาร์เรย์ได้ (เกิดกับ X3) ใช้ `sed -n 'a,bp'` (PROTOCOL B.5 ข้อ 12)
-- gpio.rst ใน RAG ยังไม่ยืนยันว่าตรงแท็ก v6.1
-- ข้อ [GLM] ใน gpio.md ที่ยังไม่ตรวจ: ห้าม printf ใน ISR (GPIO-03), ลำดับ `rtc_gpio_init` (GPIO-07), "ต้องค้าง 3 รอบ RTC slow clock", ISR stack ใน menuconfig, "deprecated v5.0" ของ `gpio_pad_select_gpio`
-- ข้อมูล Datasheet เรื่อง GPIO47/48 ที่ 1.8 V บนรุ่น R8V/R16V ยังไม่ตรวจซ้ำ
-- ยังไม่เคยใช้เว็บใน gpio.md
-- ห้ามอ้างว่ามีผล [HW] จนกว่าผู้ใช้จะส่ง
-- Edit Block ของไฟล์ที่ผู้ใช้เคยวางไม่ครบอาจค้นไม่เจอ ให้ถามว่าวาง EDIT ไหนแล้ว
-
-## 7. ข้อความเปิด session ถัดไป (คัดลอกไปวาง)
-
+## 10. ข้อความเปิด session ถัดไป (คัดลอกไปวาง)
 ```text
-ต่อ session skill esp32s3-idf61 (รอบ 6). ผมอัปโหลด skill pack รอบ 5c เข้า RAG แล้ว และถอดไฟล์ต้นทาง GPIO ออกแล้ว.
-ผลที่มี: (แนบ verify_gpio_unv3.sh_verify.log_.txt [มี X4] / ผล build v1.2 / ผล T1-T4 ตามฟอร์ม labs/gpio_lab01.md §9 หรือพิมพ์ว่า "ยังไม่มี")
-งานที่ต้องการ: เริ่มงาน B (sleep.md). ไฟล์ที่ผมเพิ่มใน RAG: (ระบุชื่อ)
-ช่วยอ่าน PROTOCOL.md และ HANDOFF.md ก่อนเริ่ม และเวลาอ่านไฟล์ผลรันให้คัดลอกตรงตัวอักษร.
+ต่อ session skill esp32s3-idf61 (S3 · งานนี้คือรอบ ___ ของ API ___). ผมแนบไฟล์สำคัญในแชทแล้ว (HANDOFF.md, PROTOCOL.md, CHANGELOG.md และไฟล์ของ API ตามรายการด้านล่าง) และอัปโหลดชุดล่าสุดเข้า RAG แล้ว.
+EDIT ของ S2 ที่ยังไม่ได้วาง: (ระบุเลข หรือ "วางครบ").
+ผลที่มี: (verify9 [มี/ไม่มี] / ผล T1-T7 ตามฟอร์ม labs/gpio_lab01.md §9 หรือ "ยังไม่มี").
+งานที่ต้องการ: (A) ออก gpio.md rc13 จากผล Z23-Z26 หรือ (B) เริ่ม sleep.md.
+ไฟล์ที่แนบในแชท: (ระบุชื่อ)
+ช่วยอ่าน READING-GUIDE.md ก่อน แล้วอ่าน HANDOFF.md ส่วน 0-3 เพื่อเข้าใจภาพรวม แล้วอ่าน PROTOCOL.md โดยอ่านเป็นช่วงตามหัวข้อและส่งตารางรายงานความครบถ้วนก่อนเริ่มงาน เวลาอ่านไฟล์ผลรันให้คัดลอกตรงตัวอักษร. เลข EDIT เริ่ม 1 ใหม่. ถ้าเห็นไฟล์ไม่ครบให้ถามก่อนออก Edit Block.
 ```
